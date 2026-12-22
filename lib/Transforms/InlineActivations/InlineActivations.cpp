@@ -22,6 +22,16 @@ namespace heir {
 #define GEN_PASS_DEF_INLINEACTIVATIONS
 #include "lib/Transforms/InlineActivations/InlineActivations.h.inc"
 
+// Returns true if `name` is one of the activation function names that this
+// pass inlines: "relu", or "relu_" followed only by digits (e.g. "relu_3").
+static bool isReluWithDigits(StringRef name) {
+  if (name == "relu") return true;
+  if (name.starts_with("relu_")) {
+    return llvm::all_of(name.drop_front(5), ::isdigit);
+  }
+  return false;
+}
+
 struct InlineActivations : impl::InlineActivationsBase<InlineActivations> {
   using InlineActivationsBase::InlineActivationsBase;
 
@@ -30,6 +40,25 @@ struct InlineActivations : impl::InlineActivationsBase<InlineActivations> {
     InlinerConfig config;
 
     auto module = getOperation();
+
+    // A public function with an activation name (e.g. the user's entry
+    // function is called "relu") would be mistaken for an activation helper,
+    // which leads to confusing errors much later in the pipeline. Fail early
+    // with a clear message instead.
+    bool foundPublicActivation = false;
+    module->walk(
+        [&](func::FuncOp funcOp) {
+          if (funcOp.isPrivate() || funcOp.isDeclaration()) return;
+          if (!isReluWithDigits(funcOp.getSymName())) return;
+          funcOp.emitError()
+              << "public function '" << funcOp.getSymName()
+              << "' has the same name as an activation function inlined by "
+                 "--inline-activations; rename it or make it private";
+          foundPublicActivation = true;
+        });
+    if (foundPublicActivation) {
+      return signalPassFailure();
+    }
 
     // Collect each of the direct function calls within the module.
     SmallVector<func::CallOp> callers;
@@ -55,14 +84,6 @@ struct InlineActivations : impl::InlineActivationsBase<InlineActivations> {
                                 << " because it is not a private function\n");
         continue;
       }
-
-      auto isReluWithDigits = [](StringRef name) {
-        if (name == "relu") return true;
-        if (name.starts_with("relu_")) {
-          return llvm::all_of(name.drop_front(5), ::isdigit);
-        }
-        return false;
-      };
 
       if (!isReluWithDigits(symbol.getValue())) {
         LLVM_DEBUG(llvm::dbgs()
