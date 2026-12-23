@@ -243,6 +243,7 @@ cc_library(
     srcs = ["TransformUtils.cpp"],
     hdrs = ["TransformUtils.h"],
     deps = [
+        "@heir//lib/Dialect:ModuleAttributes",
         "@llvm-project//llvm:Support",
         "@llvm-project//mlir:ArithDialect",
         "@llvm-project//mlir:FuncDialect",

@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "lib/Dialect/ModuleAttributes.h"
 #include "llvm/include/llvm/Support/Debug.h"             // from @llvm-project
 #include "mlir/include/mlir/Dialect/Arith/IR/Arith.h"    // from @llvm-project
 #include "mlir/include/mlir/Dialect/Func/IR/FuncOps.h"   // from @llvm-project
@@ -33,7 +34,8 @@ func::FuncOp detectEntryFunction(ModuleOp moduleOp,
   auto entryFunc = moduleOp.lookupSymbol<func::FuncOp>(entryFunction);
   if (!entryFunc) {
     // detect the entry function with the following heuristic:
-    // 1. the function name does not contain "__"
+    // 1. the function name does not contain "__" (which marks generated
+    //    helpers), unless the function has the "entry" interface role
     // 2. the function is not a declaration
     // 3. the function is not called by any other function
     // 4. the first function that satisfies the above conditions
@@ -47,7 +49,9 @@ func::FuncOp detectEntryFunction(ModuleOp moduleOp,
 
     moduleOp->walk<WalkOrder::PreOrder>([&](func::FuncOp funcOp) {
       auto funcSymName = funcOp.getSymName();
-      if (funcSymName.find("__") != std::string::npos ||
+      bool isGeneratedHelper =
+          funcSymName.contains("__") && !hasInterfaceRole(funcOp, kEntryRole);
+      if (isGeneratedHelper ||
           calledFuncs.find(std::string(funcSymName)) != calledFuncs.end() ||
           funcOp.isDeclaration()) {
         return WalkResult::advance();
